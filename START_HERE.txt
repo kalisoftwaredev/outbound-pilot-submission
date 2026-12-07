@@ -1,0 +1,23 @@
+Open the package home page first. All materials are view-only web pages. No ZIP or archive download is required.
+
+Security questionnaire outbound pilot
+Submission checklist | 6 December 2026
+
+[x] Segment selected and justified - Candidate_Submission.pdf, page 1.
+[x] Exclusions and prioritization rules defined - page 1.
+[x] Sixteen companies researched and ranked - Target_Accounts.html.
+[x] Sources provided for company facts - dated report excerpts and links in the account register.
+[x] Five priority contacts sourced - Target_Contacts.html.
+[x] End-to-end workflow documented - Candidate_Submission.pdf, page 3.
+[x] Reproducible qualification stage implemented - qualification/README.html and view-only source pages.
+[x] Run instructions and edge cases included - qualification README and test_qualify view.
+[x] Scale estimate prepared - page 4. Separate service-fee and software-ACV economics are labeled.
+[x] Initial email, follow-up and Files.com personalization written - page 5. Pilot comparison protocol on page 6.
+[x] One-page campaign and five-client delivery memo - page 7.
+[x] Supporting materials accessible as view-only web pages without credentials.
+[x] Public reviewer page verified without login.
+[x] Public URL ready for the assignment form.
+
+Public submission: https://kalisoftwaredev.github.io/outbound-pilot-submission/
+
+Referral: Amy Shebae

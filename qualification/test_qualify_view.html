@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>test_qualify.py</title>
+<style>body{font-family:"Times New Roman",Times,serif;margin:24px;max-width:980px;line-height:1.4;color:#15202b;background:#f7f9fb}
+a{color:#1f4e79} pre{white-space:pre-wrap;background:#fff;border:1px solid #d7dee5;padding:16px;border-radius:10px;font-family:Courier New,Courier,monospace;font-size:12.5px}</style>
+</head><body>
+<p><a href="../">Back to package</a></p>
+<h1>test_qualify.py</h1>
+<pre>&quot;&quot;&quot;Offline regression tests. Example records are invented and use reserved domains.&quot;&quot;&quot;
+import csv
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from qualify import FIELDS, qualify
+
+
+DAY = date(2026, 12, 6)
+
+
+def fixture(**edits):
+    record = {
+        &quot;domain&quot;: &quot;fixture.example&quot;, &quot;company&quot;: &quot;Fixture&quot;, &quot;hq_country&quot;: &quot;US&quot;,
+        &quot;hq_city&quot;: &quot;Boston, MA&quot;, &quot;size_low&quot;: &quot;51&quot;, &quot;size_high&quot;: &quot;200&quot;,
+        &quot;firmo_url&quot;: &quot;https://directory.example/profile&quot;, &quot;product_fit&quot;: &quot;yes&quot;,
+        &quot;product_url&quot;: &quot;https://fixture.example/product&quot;, &quot;soc_url&quot;: &quot;https://trust.fixture.example/reports&quot;,
+        &quot;soc_excerpt&quot;: &quot;The SOC 2 Type II report is available on request.&quot;, &quot;soc_context&quot;: &quot;&quot;,
+        &quot;verified_on&quot;: &quot;2026-12-06&quot;, &quot;signal_type&quot;: &quot;custom&quot;,
+        &quot;signal_fact&quot;: &quot;Offers custom questionnaires.&quot;, &quot;signal_url&quot;: &quot;https://fixture.example/enterprise&quot;,
+        &quot;incumbent&quot;: &quot;unknown&quot;, &quot;contact_name&quot;: &quot;&quot;, &quot;contact_title&quot;: &quot;&quot;, &quot;contact_url&quot;: &quot;&quot;
+    }
+    return dict(record, **edits)
+
+
+class QualificationTest(unittest.TestCase):
+    def result(self, **changes):
+        return qualify([fixture(**changes)], DAY)[0]
+
+    def test_hard_and_incomplete_gates(self):
+        cases = [
+            ({&quot;hq_country&quot;: &quot;NL&quot;}, &quot;excluded&quot;), ({&quot;hq_country&quot;: &quot;remote&quot;}, &quot;review&quot;),
+            ({&quot;size_low&quot;:&quot;10&quot;,&quot;size_high&quot;:&quot;49&quot;}, &quot;excluded&quot;),
+            ({&quot;size_low&quot;:&quot;501&quot;,&quot;size_high&quot;:&quot;1000&quot;}, &quot;excluded&quot;),
+            ({&quot;size_low&quot;:&quot;20&quot;,&quot;size_high&quot;:&quot;99&quot;}, &quot;review&quot;),
+            ({&quot;size_low&quot;:&quot;201&quot;,&quot;size_high&quot;:&quot;1000&quot;}, &quot;review&quot;),
+            ({&quot;size_low&quot;:&quot;50&quot;,&quot;size_high&quot;:&quot;500&quot;}, &quot;qualified&quot;),
+            ({&quot;size_high&quot;:&quot;forty&quot;}, &quot;review&quot;), ({&quot;size_low&quot;:&quot;42&quot;,&quot;size_high&quot;:&quot;30&quot;}, &quot;review&quot;),
+            ({&quot;product_fit&quot;:&quot;no&quot;}, &quot;excluded&quot;), ({&quot;product_fit&quot;:&quot;unknown&quot;}, &quot;review&quot;),
+            ({&quot;firmo_url&quot;:&quot;&quot;}, &quot;review&quot;), ({&quot;signal_url&quot;:&quot;&quot;}, &quot;review&quot;),
+            ({&quot;signal_type&quot;:&quot;unsupported&quot;}, &quot;review&quot;), ({&quot;incumbent&quot;:&quot;confirmed&quot;}, &quot;hold&quot;),
+            ({&quot;verified_on&quot;:&quot;2026-09-07&quot;}, &quot;qualified&quot;), ({&quot;verified_on&quot;:&quot;2026-09-06&quot;}, &quot;review&quot;),
+            ({&quot;verified_on&quot;:&quot;2026-12-07&quot;}, &quot;review&quot;), ({&quot;verified_on&quot;:&quot;20261206&quot;}, &quot;review&quot;)
+        ]
+        for change, expected in cases:
+            with self.subTest(change=change):
+                self.assertEqual(self.result(**change)[&quot;status&quot;], expected)
+
+    def test_evidence_controls(self):
+        cases = [
+            ({&quot;soc_excerpt&quot;:&quot;Completed a SOC 2 Type I report.&quot;}, &quot;review&quot;),
+            ({&quot;soc_excerpt&quot;:&quot;SOC 2 Type III report available.&quot;}, &quot;review&quot;),
+            ({&quot;soc_excerpt&quot;:&quot;SOC 2 Type II compliant.&quot;}, &quot;review&quot;),
+            ({&quot;soc_excerpt&quot;:&quot;We are pursuing a SOC 2 Type II report.&quot;}, &quot;review&quot;),
+            ({&quot;soc_excerpt&quot;:&quot;We do not have a SOC 2 Type II report.&quot;}, &quot;review&quot;),
+            ({&quot;soc_excerpt&quot;:&quot;SOC 2 Type 2&quot;, &quot;soc_context&quot;:&quot;Audit reports available for download.&quot;}, &quot;qualified&quot;),
+            ({&quot;soc_url&quot;:&quot;https://trust.fixture.example.impostor.example/docs&quot;}, &quot;review&quot;),
+            ({&quot;soc_url&quot;:&quot;https://fixture.example@impostor.example/docs&quot;}, &quot;review&quot;),
+            ({&quot;soc_url&quot;:&quot;file:///tmp/report&quot;}, &quot;review&quot;),
+            ({&quot;soc_url&quot;:&quot;https://fixture.example/report&quot;}, &quot;qualified&quot;)
+        ]
+        for change, expected in cases:
+            with self.subTest(change=change):
+                self.assertEqual(self.result(**change)[&quot;status&quot;], expected)
+
+    def test_duplicate_domains_hold_both_for_review(self):
+        records = qualify([fixture(),fixture(domain=&quot;www.FIXTURE.example.&quot;)], DAY)
+        self.assertTrue(all(r[&quot;status&quot;] == &quot;review&quot; and r[&quot;rank&quot;] == &quot;&quot; for r in records))
+
+    def test_sort_reproducibility_and_contact_independence(self):
+        records = [fixture(company=&quot;B&quot;,domain=&quot;b.example&quot;,soc_url=&quot;https://b.example/r&quot;),
+                   fixture(company=&quot;C&quot;,domain=&quot;c.example&quot;,soc_url=&quot;https://c.example/r&quot;, signal_type=&quot;review&quot;),
+                   fixture(company=&quot;A&quot;,domain=&quot;a.example&quot;,soc_url=&quot;https://a.example/r&quot;,contact_name=&quot;Jane&quot;)]
+        output = qualify(records, DAY)
+        self.assertEqual([r[&quot;company&quot;] for r in output], [&quot;A&quot;,&quot;B&quot;,&quot;C&quot;])
+        self.assertEqual([r[&quot;rank&quot;] for r in output], [1,2,3])
+        self.assertEqual(output[0][&quot;contact_record&quot;], &quot;incomplete&quot;)
+        self.assertEqual(qualify(records[::-1], DAY), output)
+
+    def test_documented_responsibility_and_eligibility_outrank_custom(self):
+        records = [fixture(company=&quot;A&quot;,domain=&quot;a.example&quot;,soc_url=&quot;https://a.example/r&quot;),
+                   fixture(company=&quot;Z&quot;,domain=&quot;z.example&quot;,soc_url=&quot;https://z.example/r&quot;,signal_type=&quot;policy&quot;)]
+        first, second = qualify(records, DAY)
+        self.assertEqual((first[&quot;company&quot;],first[&quot;score&quot;]), (&quot;Z&quot;,4))
+        self.assertEqual((second[&quot;company&quot;],second[&quot;score&quot;]), (&quot;A&quot;,3))
+
+    def test_cli_round_trip_and_safe_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            source, dest = folder / &quot;in.csv&quot;, folder / &quot;out.csv&quot;
+            with source.open(&quot;w&quot;,newline=&quot;&quot;,encoding=&quot;utf-8&quot;) as f:
+                writer = csv.DictWriter(f,fieldnames=FIELDS)
+                writer.writeheader()
+                writer.writerow(fixture())
+            cmd = [sys.executable, str(Path(__file__).with_name(&quot;qualify.py&quot;)),
+                   str(source), str(dest), &quot;--as-of&quot;, DAY.isoformat()]
+            result = subprocess.run(cmd,capture_output=True,text=True)
+            self.assertEqual(result.returncode, 0)
+            self.assertIn(&quot;1 qualified&quot;,result.stdout)
+            with dest.open(newline=&quot;&quot;,encoding=&quot;utf-8&quot;) as f:
+                self.assertEqual(next(csv.DictReader(f))[&quot;rank&quot;], &quot;1&quot;)
+            previous = dest.read_bytes()
+            source.write_text(&quot;wrong_header\nfoo\n&quot;,encoding=&quot;utf-8&quot;)
+            self.assertEqual(subprocess.run(cmd,capture_output=True).returncode, 2)
+            self.assertEqual(dest.read_bytes(), previous)
+
+
+if __name__ == &quot;__main__&quot;:
+    unittest.main()
+</pre>
+</body></html>
